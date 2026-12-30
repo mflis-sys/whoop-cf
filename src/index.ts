@@ -4,6 +4,9 @@ import { z } from "zod";
 import type { Env, TokenData } from "./types.js";
 import * as whoop from "./whoop-client.js";
 import { PRIVACY_POLICY_HTML } from "./privacy-policy.js";
+import { tokenKeeper } from "./token-keeper.js";
+
+export { TokenKeeper } from "./token-keeper.js";
 
 const WHOOP_AUTH_URL = "https://api.prod.whoop.com/oauth/oauth2/auth";
 const WHOOP_TOKEN_URL = "https://api.prod.whoop.com/oauth/oauth2/token";
@@ -162,6 +165,11 @@ export class WhoopMCP extends McpAgent<Env, {}, {}> {
 
 // Worker fetch handler
 export default {
+  // Once a day (see "triggers" in wrangler.jsonc): keeps the WHOOP login fresh.
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    await tokenKeeper(env, USER_ID).keepAlive(USER_ID);
+  },
+
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
@@ -219,7 +227,7 @@ export default {
         refresh_token: data.refresh_token,
         expires_at: Date.now() + data.expires_in * 1000,
       };
-      await env.WHOOP_TOKENS.put(USER_ID, JSON.stringify(tokens));
+      await tokenKeeper(env, USER_ID).save(tokens);
 
       return new Response(
         `<html>

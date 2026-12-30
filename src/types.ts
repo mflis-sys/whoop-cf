@@ -1,4 +1,7 @@
+import type { TokenKeeper } from "./token-keeper.js";
+
 export interface Env {
+  TOKEN_KEEPER: DurableObjectNamespace<TokenKeeper>;
   MCP_OBJECT: DurableObjectNamespace;
   WHOOP_TOKENS: KVNamespace;
   WHOOP_CLIENT_ID: string;

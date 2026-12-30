@@ -1,55 +1,7 @@
-import type { Env, TokenData, PaginatedResponse } from "./types.js";
+import type { Env, PaginatedResponse } from "./types.js";
+import { tokenKeeper } from "./token-keeper.js";
 
 const API_BASE = "https://api.prod.whoop.com/developer";
-const TOKEN_URL = "https://api.prod.whoop.com/oauth/oauth2/token";
-
-async function refreshAccessToken(env: Env, userId: string): Promise<string> {
-  const raw = await env.WHOOP_TOKENS.get(userId);
-  if (!raw) throw new Error("Not authenticated. Please connect your WHOOP account.");
-
-  const tokens: TokenData = JSON.parse(raw);
-  if (!tokens.refresh_token) {
-    throw new Error("No refresh token available. Please re-authenticate.");
-  }
-
-  const response = await fetch(TOKEN_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
-      refresh_token: tokens.refresh_token,
-      client_id: env.WHOOP_CLIENT_ID,
-      client_secret: env.WHOOP_CLIENT_SECRET,
-    }),
-  });
-
-  if (!response.ok) {
-    await env.WHOOP_TOKENS.delete(userId);
-    throw new Error("Token refresh failed. Please re-authenticate.");
-  }
-
-  const data: any = await response.json();
-  const newTokens: TokenData = {
-    access_token: data.access_token,
-    refresh_token: data.refresh_token || tokens.refresh_token,
-    expires_at: Date.now() + data.expires_in * 1000,
-  };
-  await env.WHOOP_TOKENS.put(userId, JSON.stringify(newTokens));
-  return newTokens.access_token;
-}
-
-async function getValidToken(env: Env, userId: string): Promise<string> {
-  const raw = await env.WHOOP_TOKENS.get(userId);
-  if (!raw) throw new Error("Not authenticated. Please connect your WHOOP account.");
-
-  const tokens: TokenData = JSON.parse(raw);
-
-  if (Date.now() >= tokens.expires_at - 60_000) {
-    return refreshAccessToken(env, userId);
-  }
-
-  return tokens.access_token;
-}
 
 async function whoopFetch(
   env: Env,
@@ -57,7 +9,7 @@ async function whoopFetch(
   path: string,
   params?: Record<string, string>
 ): Promise<any> {
-  const token = await getValidToken(env, userId);
+  const token = await tokenKeeper(env, userId).getToken(userId);
   const url = new URL(`${API_BASE}${path}`);
   if (params) {
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
@@ -68,7 +20,7 @@ async function whoopFetch(
   });
 
   if (response.status === 401) {
-    const newToken = await refreshAccessToken(env, userId);
+    const newToken = await tokenKeeper(env, userId).getToken(userId, token);
     const retry = await fetch(url.toString(), {
       headers: { Authorization: `Bearer ${newToken}` },
     });
